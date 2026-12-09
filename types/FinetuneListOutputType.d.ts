@@ -1,3 +1,0 @@
-type FinetuneListOutputType = {
-    finetunes: string[];
-}

@@ -129,3 +129,6 @@ out
 .pnp.*
 .DS_Store
 .DS_Store
+
+# Build output
+dist/
