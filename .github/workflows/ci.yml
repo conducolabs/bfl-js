@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Node.js ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:coverage
+      - run: npm run build
+      - name: Smoke test the build (ESM and CommonJS)
+        run: |
+          node --input-type=module -e "import BflClient, { MODELS } from '@conducolabs/bfl-js'; new BflClient({ apiKey: 'x' }); console.log(Object.keys(MODELS).length + ' models')"
+          node -e "const { BflClient } = require('@conducolabs/bfl-js'); new BflClient({ apiKey: 'x' })"
+
+  runtime-node20:
+    name: Runtime (Node.js 20)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build && npm pack
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Import the packed SDK on Node.js 20
+        run: |
+          mkdir /tmp/consumer && cd /tmp/consumer && npm init -y > /dev/null
+          npm install "$GITHUB_WORKSPACE"/conducolabs-bfl-js-*.tgz
+          node --input-type=module -e "import { BflClient } from '@conducolabs/bfl-js'; new BflClient({ apiKey: 'x' })"
+
+  live:
+    name: Live API smoke test
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Run live tests (skipped when the secret is not configured)
+        run: npm run test:live
+        env:
+          BFL_API_KEY: ${{ secrets.BFL_API_KEY }}
